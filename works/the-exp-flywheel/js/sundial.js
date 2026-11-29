@@ -15,9 +15,9 @@ const MODES = {
         label: 'Budget',
         size: 'b-size',                 // segment size
         pct: 'budgetPercentage',        // share of parent
-        target: 'budget (K HKD)',       // plan
+        target: 'budgetTarget (K HKD)',       // plan
         targetLabel: 'approved',
-        actual: 'actual (K HKD)',       // spent so far
+        actual: 'costActual (K HKD)',       // spent so far
         overColor: '#E4572E'            // over budget = warning
     },
     revenue: {
