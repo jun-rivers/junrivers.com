@@ -1,9 +1,12 @@
 // Which tab of the EXP.CONTROL sheet to show.
 // The published CSV doesn't carry the tab's name, so set the period here
 // whenever you point the chart at a different tab (they change together).
+// start / end drive the black "today" marker (end date inclusive).
 const SHEET = {
     gid: '1921314508',
-    period: '2026Q4-2027Q1'
+    period: '2026Q4-2027Q1',
+    start: '2026-10-01',
+    end: '2027-03-31'
 };
 const myCsv = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQqySoKDQNoFqxTKAh43KPaAP_IpuYkA2zUzA3xCiWpXl3EWi2HnJaMMXZF3xsLeW7OuV05hoSRix9r/pub?gid="
     + SHEET.gid + "&single=true&output=csv";
@@ -15,9 +18,9 @@ const MODES = {
         label: 'Budget',
         size: 'b-size',                 // segment size
         pct: 'budgetPercentage',        // share of parent
-        target: 'budgetTarget (K HKD)',       // plan
+        target: 'budgetTarget (K HKD)', // plan
         targetLabel: 'approved',
-        actual: 'costActual (K HKD)',       // spent so far
+        actual: 'costActual (K HKD)',   // spent so far
         overColor: '#E4572E'            // over budget = warning
     },
     revenue: {
@@ -149,6 +152,26 @@ const progressGeom = d => {
     return { x0: d.x0, x1: d.x1, y0: d.y0, y1: d.y1, frac: r == null ? 0 : Math.min(r, 1) };
 };
 const progressColor = d => (ratioOf(d) > 1 ? MODES[mode].overColor : '#fff');
+
+// ---- Today marker ----------------------------------------------------------
+// Share of the period that has passed (0..1). The black line sits at this share of
+// every band, so spend/revenue past the line = ahead of the calendar, short of it = behind.
+const elapsed = () => {
+    const s = new Date(SHEET.start + 'T00:00:00'), e = new Date(SHEET.end + 'T00:00:00');
+    e.setDate(e.getDate() + 1);
+    return Math.min(1, Math.max(0, (Date.now() - s) / (e - s)));
+};
+// g = same shape as trackGeom (frac > 0 only where the row has a target).
+// Hidden when the segment is zoomed out of view.
+const todayLine = g => {
+    const outer = y(g.y1);
+    if (!(x(g.x1) - x(g.x0) > 0.004) || !(outer > 0) || !(g.frac > 0)) { return ''; }
+    const a = x(g.x0 + (g.x1 - g.x0) * elapsed());
+    const r1 = Math.max(0, outer - 1 - bandWidth(g)), r2 = Math.max(0, outer - 1);  // exactly the band, no overshoot
+    return 'M' + (r1 * Math.sin(a)) + ',' + (-r1 * Math.cos(a))
+         + 'L' + (r2 * Math.sin(a)) + ',' + (-r2 * Math.cos(a));
+};
+const todayLineOf = d => todayLine(trackGeom(d));
 
 const middleArcLine = d => {
     const halfPi = Math.PI / 2;
@@ -299,6 +322,15 @@ function draw(data) {
         .style('fill', progressColor)
         .attr('d', d => bandArc(progressGeom(d)));
 
+    // Black "today" tick across the band, on top of the progress fill.
+    newSlice.append('path')
+        .attr('class', 'today-line')
+        .style('stroke', '#333')
+        .style('stroke-width', '1px')
+        .style('fill', 'none')
+        .style('pointer-events', 'none')
+        .attr('d', todayLineOf);
+
     newSlice.append('path')
         .attr('class', 'hidden-arc')
         .attr('id', (_, i) => `hiddenArc${i}`)
@@ -354,6 +386,9 @@ function focusOn(d = { x0: 0, x1: 1, y0: 0, y1: 1 }) {
 
     transition.selectAll('path.progress-arc')
         .attrTween('d', d => () => bandArc(progressGeom(d)));
+
+    transition.selectAll('path.today-line')
+        .attrTween('d', d => () => todayLineOf(d));
 
     transition.selectAll('path.hidden-arc')
         .attrTween('d', d => () => middleArcLine(d));
@@ -421,11 +456,11 @@ function showInfo(d, sliceEl) {
     d3.select('#info').style('visibility', '');
 
     // Fade everything, then light up the hovered segment.
-    svg.selectAll('path.main-arc, path.track-arc, path.progress-arc')
+    svg.selectAll('path.main-arc, path.track-arc, path.progress-arc, path.today-line')
         .interrupt('fade')
         .style('opacity', 0.3);
     if (sliceEl) {
-        d3.select(sliceEl).selectAll('path.main-arc, path.track-arc, path.progress-arc')
+        d3.select(sliceEl).selectAll('path.main-arc, path.track-arc, path.progress-arc, path.today-line')
             .style('opacity', 1);
     }
 }
@@ -437,7 +472,7 @@ function hideInfo() {
     svg.selectAll('path.main-arc')
         .transition('fade').duration(1000)
         .style('opacity', depthOpacity);
-    svg.selectAll('path.track-arc, path.progress-arc')
+    svg.selectAll('path.track-arc, path.progress-arc, path.today-line')
         .transition('fade').duration(1000)
         .style('opacity', 1);
 }
@@ -493,6 +528,8 @@ function setMode(newMode) {
         .attrTween('d', d => { const g = between(d); return t => { const v = g(t); v.frac = v.t; return bandArc(v); }; });
     tr.selectAll('path.progress-arc')
         .attrTween('d', d => { const g = between(d); return t => { const v = g(t); v.frac = v.p; return bandArc(v); }; });
+    tr.selectAll('path.today-line')
+        .attrTween('d', d => { const g = between(d); return t => { const v = g(t); v.frac = v.t; return todayLine(v); }; });
     tr.selectAll('path.hidden-arc')
         .attrTween('d', d => { const g = between(d); return t => middleArcLine(g(t)); });
     tr.selectAll('text')
@@ -529,6 +566,7 @@ window.addEventListener('resize', function() {
         svg.selectAll('path.main-arc').attr('d', arc);
         svg.selectAll('path.track-arc').attr('d', d => bandArc(trackGeom(d)));
         svg.selectAll('path.progress-arc').attr('d', d => bandArc(progressGeom(d)));
+        svg.selectAll('path.today-line').attr('d', todayLineOf);
         svg.selectAll('path.hidden-arc').attr('d', middleArcLine);
         svg.selectAll('g.slice text').attr('display', d => textFits(d) ? null : 'none');
     }, 150);
