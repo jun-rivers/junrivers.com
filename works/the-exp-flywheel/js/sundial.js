@@ -14,27 +14,27 @@ const myCsv = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQqySoKDQNoFqxTKA
 // ---- Modes and the sheet columns each one reads ------------------------
 // If a column is renamed in the sheet, change it here only.
 const MODES = {
-    budget: {
-        label: 'Budget',
-        size: 'b-size',                 // segment size
-        pct: 'budgetPercentage',        // share of parent
-        target: 'budgetTarget (K HKD)', // plan
+    cost: {
+        label: 'Expenses',
+        size: 'c-size',                 // segment size
+        pct: 'costPercentage',        // share of parent
+        target: 'costBudget (K HKD)', // plan
         targetLabel: 'approved',
         actual: 'costActual (K HKD)',   // spent so far
         overColor: '#E4572E'            // over budget = warning
     },
     revenue: {
-        label: 'Revenue',
+        label: 'Income',
         size: 'r-size',
         pct: 'revPercentage',
-        target: 'revenueTarget (K HKD)',
+        target: 'revenueBudget (K HKD)',
         targetLabel: 'target',
         actual: 'revenueActual (K HKD)',
         overColor: '#E0B000'            // above target = celebrate
     }
 };
 const urlMode = new URLSearchParams(window.location.search).get('mode');
-let mode = MODES[urlMode] ? urlMode : 'budget';
+let mode = MODES[urlMode] ? urlMode : 'cost';
 let root = null;          // d3 hierarchy, kept so it can be re-sized on mode change
 let currentFocus = null;  // the segment currently zoomed into
 
@@ -71,17 +71,17 @@ const ratioOf = d => {
 // ---- Profitability (independent of Budget/Revenue view) -------------------
 // Uses actuals when they exist, otherwise the plan (approved budget / revenue target).
 const finOf = d => {
-    const ra = d.agg ? d.agg.revenue : null, ca = d.agg ? d.agg.budget : null;
+    const ra = d.agg ? d.agg.revenue : null, ca = d.agg ? d.agg.cost : null;
     const useActual = ra != null || ca != null;
     const rev = useActual ? (ra || 0) : (d.data.revenue.target || 0);
-    const cost = useActual ? (ca || 0) : (d.data.budget.target || 0);
+    const cost = useActual ? (ca || 0) : (d.data.cost.target || 0);
     return { rev: rev, cost: cost, basis: useActual ? 'actual' : 'plan' };
 };
 // Operating margin = (revenue - cost) / revenue; cost cover = revenue / cost.
 const marginOf = f => (f.rev > 0 ? (f.rev - f.cost) / f.rev : null);
 // Margin is only shown when BOTH actual revenue and actual cost exist for the row
 // (its own or summed from children). Plan figures never produce a margin.
-const hasActualMargin = d => !!(d.agg && d.agg.revenue != null && d.agg.budget != null);
+const hasActualMargin = d => !!(d.agg && d.agg.revenue != null && d.agg.cost != null);
 const coverOf = f => (f.cost > 0 ? f.rev / f.cost : null);
 // cashflow+ is automatic, but only judged on actuals: when a row (or its children)
 // has an actual on either side and actual revenue exceeds actual cost.
@@ -274,13 +274,26 @@ function draw(data) {
     root = d3.hierarchy(simple);
 
     // Actuals: use the row's own figure if filled, otherwise the sum of its children's.
+    // root.eachAfter(d => {
+    //     d.agg = {};
+    //     Object.keys(MODES).forEach(m => {
+    //         const own = d.data[m].actual;
+    //         if (own != null) { d.agg[m] = own; return; }
+    //         const kids = (d.children || []).map(c => c.agg[m]).filter(v => v != null);
+    //         d.agg[m] = kids.length ? kids.reduce((a, b) => a + b, 0) : null;
+    //     });
+    // });
     root.eachAfter(d => {
-        d.agg = {};
-        Object.keys(MODES).forEach(m => {
-            const own = d.data[m].actual;
-            if (own != null) { d.agg[m] = own; return; }
-            const kids = (d.children || []).map(c => c.agg[m]).filter(v => v != null);
-            d.agg[m] = kids.length ? kids.reduce((a, b) => a + b, 0) : null;
+    d.agg = {};
+    Object.keys(MODES).forEach(m => {
+        const own = d.data[m].actual;
+        const kids = (d.children || [])
+            .map(c => c.agg[m])
+            .filter(v => v != null);
+
+        d.agg[m] = (own != null || kids.length)
+            ? (own ?? 0) + kids.reduce((a, b) => a + b, 0)
+            : null;
         });
     });
 
@@ -419,7 +432,7 @@ function showInfo(d, sliceEl) {
     const actualText = fmt(actualOf(d))
         + (actualOf(d) == null ? '' : ' K HKD')
         + (r == null ? '' : ' <span class="pct">(' + Math.round(r * 100) + '%)</span>');
-    const actualClass = r == null ? '' : (r > 1 ? (mode === 'budget' ? 'over' : 'ahead') : '');
+    const actualClass = r == null ? '' : (r > 1 ? (mode === 'cost' ? 'over' : 'ahead') : '');
 
     let rows = row('DRI', esc(d.data.dri) || '—', d.data.dri ? 'dri' : 'muted');
     if (d.parent) {
