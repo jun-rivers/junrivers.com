@@ -274,28 +274,28 @@ function draw(data) {
     root = d3.hierarchy(simple);
 
     // Actuals: use the row's own figure if filled, otherwise the sum of its children's.
-    // root.eachAfter(d => {
-    //     d.agg = {};
-    //     Object.keys(MODES).forEach(m => {
-    //         const own = d.data[m].actual;
-    //         if (own != null) { d.agg[m] = own; return; }
-    //         const kids = (d.children || []).map(c => c.agg[m]).filter(v => v != null);
-    //         d.agg[m] = kids.length ? kids.reduce((a, b) => a + b, 0) : null;
-    //     });
-    // });
     root.eachAfter(d => {
-    d.agg = {};
-    Object.keys(MODES).forEach(m => {
-        const own = d.data[m].actual;
-        const kids = (d.children || [])
-            .map(c => c.agg[m])
-            .filter(v => v != null);
-
-        d.agg[m] = (own != null || kids.length)
-            ? (own ?? 0) + kids.reduce((a, b) => a + b, 0)
-            : null;
+        d.agg = {};
+        Object.keys(MODES).forEach(m => {
+            const own = d.data[m].actual;
+            if (own != null) { d.agg[m] = own; return; }
+            const kids = (d.children || []).map(c => c.agg[m]).filter(v => v != null);
+            d.agg[m] = kids.length ? kids.reduce((a, b) => a + b, 0) : null;
         });
     });
+    // root.eachAfter(d => {
+    // d.agg = {};
+    // Object.keys(MODES).forEach(m => {
+    //     const own = d.data[m].actual;
+    //     const kids = (d.children || [])
+    //         .map(c => c.agg[m])
+    //         .filter(v => v != null);
+
+    //     d.agg[m] = (own != null || kids.length)
+    //         ? (own ?? 0) + kids.reduce((a, b) => a + b, 0)
+    //         : null;
+    //     });
+    // });
 
     sizeMemo = new Map();
     root.sum(sizeOf);
