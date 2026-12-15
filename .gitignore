@@ -4,3 +4,6 @@
 *.scss.map
 works/.DS_Store
 works/the-xo-chronicles/the-xo-chronicles.sublime-project
+works/the-xo-chronicles/the-xo-chronicles.sublime-workspace
+*.sublime-workspace
+works/the-xo-chronicles/the-xo-chronicles.sublime-workspace
