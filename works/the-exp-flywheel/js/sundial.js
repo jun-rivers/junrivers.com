@@ -83,13 +83,16 @@ const marginOf = f => (f.rev > 0 ? (f.rev - f.cost) / f.rev : null);
 // (its own or summed from children). Plan figures never produce a margin.
 const hasActualMargin = d => !!(d.agg && d.agg.revenue != null && d.agg.cost != null);
 const coverOf = f => (f.cost > 0 ? f.rev / f.cost : null);
-// cashflow+ is automatic, but only judged on actuals: when a row (or its children)
-// has an actual on either side and actual revenue exceeds actual cost.
-// With no actuals at all, the sheet's own status is shown unchanged.
+// Colour status comes from ACTUALS only; the sheet's status column is no longer used.
+//   actual revenue <= 0 (or none yet)      -> developing (red)
+//   actual revenue  > 0                    -> operating  (black)
+//   operating and revenue > actual cost    -> cashflow+  (blue, profit making)
+// Revenue and cost are the row's own actual, or the sum of its children's.
 const statusOf = d => {
-    const f = finOf(d);
-    if (f.basis === 'actual' && f.rev > 0 && f.rev > f.cost) { return 'cashflow+'; }
-    return d.data.status;
+    const rev = (d.agg && d.agg.revenue) || 0;
+    const cost = (d.agg && d.agg.cost) || 0;
+    if (rev <= 0) { return 'developing'; }
+    return rev > cost ? 'cashflow+' : 'operating';
 };
 const colorOf = d => colors[statusOf(d)] || '#ccc';
 
