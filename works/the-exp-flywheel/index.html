@@ -135,15 +135,38 @@
 
   #modes {
     display: flex;
-    align-items: center;
+    align-items: stretch;   /* dropdown and buttons share one height */
   }
 
+  /* The period dropdown is the first cell of the button group: same border, no gap */
   #period {
     font-family: 'Montserrat', sans-serif;
-    font-size: 13px;
+    font-size: 12px;
     letter-spacing: .15em;
     color: #323232;
-    margin-right: 14px;
+    margin: 0;
+    padding: 0 30px 0 14px;
+    border: 1px solid #323232;
+    border-right: none;
+    border-radius: 0;
+    background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23323232'/%3E%3C/svg%3E") no-repeat right 12px center;
+    -webkit-appearance: none;
+    appearance: none;
+    cursor: pointer;
+  }
+
+  #period:focus-visible {
+    outline: 2px solid #002FA7;
+    outline-offset: -2px;
+  }
+
+  /* Only one period: no arrow, not clickable */
+  #period:disabled {
+    background-image: none;
+    padding-right: 14px;
+    cursor: default;
+    color: #323232;
+    opacity: 1;
   }
 
   #status {
@@ -254,14 +277,14 @@
     <i style='--c:0;--r:0'></i><i style='--c:1;--r:0'></i><i style='--c:2;--r:0'></i><i style='--c:3;--r:0'></i><i style='--c:0;--r:1'></i><i style='--c:3;--r:1'></i><i style='--c:0;--r:2'></i><i style='--c:1;--r:2'></i><i style='--c:2;--r:2'></i><i style='--c:3;--r:2'></i>
   </div>
   <div id='modes'>
-    <span id='period'></span>
+    <select id='period' aria-label='Time period'></select>
     <button data-mode='cost'>EXPENSES</button><button data-mode='revenue'>INCOME</button>
   </div>
   <div id='status'>Loading…</div>
   <div id='legend'>
-    <h5><span style='color: #9E9EFE'>idea</span> | pre-budget</h5>
+    <h5><span style='color: #9E9EFE'>idea</span> | pre-budget: under 1.1% of parent's budget, no revenue yet</h5>
     <h5><span style='color: #F2ACA4'>developing</span> | pre-revenue / public-awareness</h5>
-    <h5><span style='color: #323232'>operating</span> | lead-magnet / revenue-stream</h5>
+    <h5><span style='color: #323232'>operating</span> | lead-magnet / revenue-stream; every Team is at least operating</h5>
     <h5><span style='color: #002FA7'>cashflow+</span> | actual revenue exceeds actual cost (automatic)</h5>
     <h5>outer band | actual vs target, <span style='color: #E4572E'>red</span> = over budget, <span style='color: #E0B000'>gold</span> = above revenue target</h5>
   </div>
