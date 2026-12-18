@@ -1,15 +1,21 @@
-// Which tab of the EXP.CONTROL sheet to show.
-// The published CSV doesn't carry the tab's name, so set the period here
-// whenever you point the chart at a different tab (they change together).
-// start / end drive the black "today" marker (end date inclusive).
-const SHEET = {
-    gid: '1921314508',
-    period: '2026Q4-2027Q1',
-    start: '2026-10-01',
-    end: '2027-03-31'
-};
-const myCsv = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQqySoKDQNoFqxTKAh43KPaAP_IpuYkA2zUzA3xCiWpXl3EWi2HnJaMMXZF3xsLeW7OuV05hoSRix9r/pub?gid="
-    + SHEET.gid + "&single=true&output=csv";
+// ---- Time periods ----------------------------------------------------------
+// The dropdown's periods come from the sheet itself, so nothing here changes when
+// a period is added. The "Periods" tab lists them, one row each, in dropdown order:
+//   label | gid | start | end | enabled | default
+// gid is the period tab's id (from its link); start / end (YYYY-MM-DD, end inclusive)
+// drive the black "today" marker; enabled = FALSE hides a row; default = TRUE picks
+// the period the page opens on (else the one containing today, else the first).
+// Every tab, the Periods tab included, must be published (File > Share > Publish to web).
+const SHEET_PUB = "https://docs.google.com/spreadsheets/d/e/2PACX-1vQqySoKDQNoFqxTKAh43KPaAP_IpuYkA2zUzA3xCiWpXl3EWi2HnJaMMXZF3xsLeW7OuV05hoSRix9r";
+const PERIODS_GID = '1542327712';
+const csvOfGid = gid => SHEET_PUB + "/pub?gid=" + gid + "&single=true&output=csv";
+const csvOf = p => csvOfGid(p.gid);
+let PERIODS = [];
+let SHEET = null;          // the period on show: { period, gid, start, end }
+
+// Below this share of its parent's approved budget (costPercentage), a row with
+// no revenue yet counts as an "idea" (pre-budget).
+const IDEA_BELOW_PCT = 1.1;
 
 // ---- Modes and the sheet columns each one reads ------------------------
 // If a column is renamed in the sheet, change it here only.
@@ -83,16 +89,21 @@ const marginOf = f => (f.rev > 0 ? (f.rev - f.cost) / f.rev : null);
 // (its own or summed from children). Plan figures never produce a margin.
 const hasActualMargin = d => !!(d.agg && d.agg.revenue != null && d.agg.cost != null);
 const coverOf = f => (f.cost > 0 ? f.rev / f.cost : null);
-// Colour status comes from ACTUALS only; the sheet's status column is no longer used.
-//   actual revenue <= 0 (or none yet)      -> developing (red)
-//   actual revenue  > 0                    -> operating  (black)
-//   operating and revenue > actual cost    -> cashflow+  (blue, profit making)
+// Colour status is automatic; the sheet's status column is no longer used.
+//   actual revenue > 0 and > actual cost          -> cashflow+  (blue, profit making)
+//   actual revenue > 0, or type is Team           -> operating  (black)
+//   no revenue, budget < 1.1% of parent's         -> idea       (lavender, pre-budget)
+//   no revenue otherwise                          -> developing (red)
+// So a Team is at least operating, and cashflow+ once it earns more than it spends.
 // Revenue and cost are the row's own actual, or the sum of its children's.
 const statusOf = d => {
     const rev = (d.agg && d.agg.revenue) || 0;
     const cost = (d.agg && d.agg.cost) || 0;
-    if (rev <= 0) { return 'developing'; }
-    return rev > cost ? 'cashflow+' : 'operating';
+    if (rev > 0 && rev > cost) { return 'cashflow+'; }
+    if (rev > 0 || (d.data.type || '').toLowerCase() === 'team') { return 'operating'; }
+    const budgetPct = toNumber(d.data.cost.pct);
+    if (d.parent && budgetPct != null && budgetPct < IDEA_BELOW_PCT) { return 'idea'; }
+    return 'developing';
 };
 const colorOf = d => colors[statusOf(d)] || '#ccc';
 
@@ -168,6 +179,7 @@ const elapsed = () => {
 // Hidden when the segment is zoomed out of view.
 const todayLine = g => {
     const outer = y(g.y1);
+    if (!SHEET || !SHEET.start || !SHEET.end) { return ''; }   // period without dates: no marker
     if (!(x(g.x1) - x(g.x0) > 0.004) || !(outer > 0) || !(g.frac > 0)) { return ''; }
     const a = x(g.x0 + (g.x1 - g.x0) * elapsed());
     const r1 = Math.max(0, outer - 1 - bandWidth(g)), r2 = Math.max(0, outer - 1);  // exactly the band, no overshoot
@@ -199,8 +211,6 @@ const textFits = d => {
 
     return d.data.name.length * CHAR_SPACE < perimeter;
 };
-
-document.title = 'The EXP. Flywheel · ' + SHEET.period;
 
 const svg = d3.select('body').append('svg')
     .style('width', '100vw')
@@ -237,28 +247,131 @@ const loadedAt = () => {
     return d3.timeFormat('%-d %b %Y, %H:%M')(now);
 };
 
-d3.csv(myCsv, function(error, data) {
-    if (error || !data) {
-        setStatus("Couldn't load the data. Check the sheet tab is still published, then refresh.", true);
-        return;
+// Load one period's tab and (re)draw the wheel. A later call wins over an earlier
+// one still in flight, so switching periods quickly can't show the wrong data.
+let loadToken = 0;
+function loadPeriod(p) {
+    const token = ++loadToken;
+    SHEET = p;
+    document.title = 'The EXP. Flywheel · ' + p.period;
+    setStatus('Loading ' + p.period + '…', false);
+    d3.csv(csvOf(p), function(error, data) {
+        if (token !== loadToken) { return; }
+        if (error || !data) {
+            setStatus("Couldn't load " + p.period + ". Check its sheet tab is still published, then refresh.", true);
+            return;
+        }
+        if (!data.length) {
+            setStatus('The ' + p.period + ' sheet tab is empty.', true);
+            return;
+        }
+        try {
+            draw(data);
+            setStatus('Data as of ' + loadedAt() + ' (Google may lag a few minutes)', false);
+        } catch (e) {
+            // e.g. a row whose parentId doesn't match any id
+            setStatus("Couldn't build the chart: " + (e.message || e), true);
+        }
+    });
+}
+
+// ---- Period list, read from the sheet ----------------------------------------
+const isFalse = v => /^(false|no|0)$/i.test(String(v == null ? '' : v).trim());
+const isTrue = v => /^(true|yes|1)$/i.test(String(v == null ? '' : v).trim());
+const isDate = v => /^\d{4}-\d{2}-\d{2}$/.test(v || '');
+
+// From the Periods tab: [{ period, gid, start, end, isDefault }]
+function periodsFromTab(rows) {
+    return rows
+        .map(r => ({
+            period: (r.label || '').trim(),
+            gid: (r.gid || '').trim(),
+            start: isDate((r.start || '').trim()) ? r.start.trim() : null,
+            end: isDate((r.end || '').trim()) ? r.end.trim() : null,
+            isDefault: isTrue(r['default']),
+            enabled: !isFalse(r.enabled)
+        }))
+        .filter(p => p.enabled && p.period && /^\d+$/.test(p.gid));
+}
+
+// Fallback when the Periods tab can't be read: every published tab except Periods,
+// by name, from the sheet's "Publish to web" page. No dates, so no today marker.
+function periodsFromPublishedTabs(html) {
+    const found = [], re = /name: "([^"]+)", pageUrl: "[^"]*gid=(\d+)/g;
+    let m;
+    while ((m = re.exec(html))) {
+        if (m[2] !== PERIODS_GID) {
+            found.push({ period: m[1].replace(/\\u0026/g, '&'), gid: m[2], start: null, end: null });
+        }
     }
-    if (!data.length) {
-        setStatus('The sheet tab is empty.', true);
-        return;
-    }
-    try {
-        draw(data);
-        setStatus('Data as of ' + loadedAt() + ' (Google may lag a few minutes)', false);
-    } catch (e) {
-        // e.g. a row whose parentId doesn't match any id
-        setStatus("Couldn't build the chart: " + (e.message || e), true);
-    }
+    return found;
+}
+
+function loadPeriodList(done) {
+    d3.csv(csvOfGid(PERIODS_GID), function(error, rows) {
+        const list = (!error && rows) ? periodsFromTab(rows) : [];
+        if (list.length) { return done(list); }
+        d3.text(SHEET_PUB + '/pubhtml', function(err2, html) {
+            done(!err2 && html ? periodsFromPublishedTabs(html) : []);
+        });
+    });
+}
+
+// Which period to open on: ?period= in the address, else the sheet's default,
+// else the one containing today, else the first.
+function initialPeriod() {
+    const wanted = new URLSearchParams(window.location.search).get('period');
+    const today = new Date().toISOString().slice(0, 10);
+    return PERIODS.find(p => p.period === wanted)
+        || PERIODS.find(p => p.isDefault)
+        || PERIODS.find(p => p.start && p.end && p.start <= today && today <= p.end)
+        || PERIODS[0];
+}
+
+// ---- Period dropdown -------------------------------------------------------
+// This script runs before the page's controls exist, so wait for them.
+document.addEventListener('DOMContentLoaded', function() {
+    setStatus('Loading…', false);
+    loadPeriodList(function(list) {
+        PERIODS = list;
+        if (!PERIODS.length) {
+            setStatus("Couldn't find any periods. Check the Periods tab is published and lists at least one tab, then refresh.", true);
+            return;
+        }
+        const periodSelect = d3.select('#period');
+        periodSelect.selectAll('option')
+            .data(PERIODS)
+            .enter().append('option')
+            .attr('value', p => p.period)
+            .text(p => p.period);
+        periodSelect
+            .property('value', initialPeriod().period)
+            .property('disabled', PERIODS.length < 2)
+            .on('change', function() {
+                const p = PERIODS.find(q => q.period === this.value);
+                if (!p || p === SHEET) { return; }
+                // Keep the choice in the address bar (?period=…), with the mode and #focus.
+                const params = new URLSearchParams(window.location.search);
+                params.set('period', p.period);
+                history.replaceState(history.state, '', window.location.pathname + '?' + params.toString() + window.location.hash);
+                loadPeriod(p);
+            });
+        loadPeriod(initialPeriod());
+    });
 });
 
 function draw(data) {
+    // Start from a clean, zoomed-out wheel (matters when switching periods).
+    svg.interrupt('zoom');
+    svg.selectAll('g.slice').remove();
+    x.domain([0, 1]);
+    y.domain([0, 1]);
+    hideInfo();
+
     const tree = DataStructures.Tree.createFromFlatTable(data),
     simple = tree.toSimpleObject(function(objectToDecorate, originalNode) {
         objectToDecorate.dri = (originalNode.DRI || '').trim();
+        objectToDecorate.type = (originalNode.type || '').trim();
         Object.keys(MODES).forEach(m => {
             const c = MODES[m];
             objectToDecorate[m] = {
@@ -372,7 +485,6 @@ function draw(data) {
         .text(d => d.data.name);
 
     d3.select('#pie').on('mouseleave', hideInfo);
-    d3.select('#period').text(SHEET.period);  // set here: the page's elements exist by now
     updateModeButtons();
 
     const id = window.location.hash.substring(1);
