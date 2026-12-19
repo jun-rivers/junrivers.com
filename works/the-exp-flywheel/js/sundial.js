@@ -41,18 +41,16 @@ const onelinerOf = d => {
 const MODES = {
     cost: {
         label: 'Expenses',
-        size: 'c-size',                 // segment size
         pct: 'costPercentage',        // share of parent
-        target: 'costBudget (K HKD)', // plan
+        target: 'costBudget (K HKD)', // plan, and the segment's size
         targetLabel: 'approved',
         actual: 'costActual (K HKD)',   // spent so far
         overColor: '#E4572E'            // over budget = warning
     },
     revenue: {
         label: 'Income',
-        size: 'r-size',
         pct: 'revPercentage',
-        target: 'revenueBudget (K HKD)',
+        target: 'revenueBudget (K HKD)',   // plan, and the segment's size
         targetLabel: 'target',
         actual: 'revenueActual (K HKD)',
         overColor: '#E0B000'            // above target = celebrate
@@ -71,9 +69,10 @@ const toNumber = v => {
 };
 const fmt = n => (n == null ? '-' : d3.format(',')(Math.round(n)));
 const ownSize = d => (d[mode] && d[mode].size) || 0;
-// d3 adds a parent's own value to its children's total, so a parent row that
-// also has a size would leave a gap after its children. Count a row's own size
-// only when nothing underneath it has a size (i.e. leaves, or "unbroken-down" rows).
+// A segment's size is its budget (approved cost, or revenue target). Parents carry
+// budgets too, and d3 adds a parent's own value to its children's total, which would
+// count it twice. So a row's own budget counts only when nothing underneath it has
+// one (leaves, or rows not yet broken down); otherwise it is the sum of its children.
 const subtreeSize = (d, memo) => {
     if (memo.has(d)) { return memo.get(d); }
     const kids = (d.children || []).reduce((a, c) => a + subtreeSize(c, memo), 0);
@@ -390,7 +389,7 @@ function draw(data) {
         Object.keys(MODES).forEach(m => {
             const c = MODES[m];
             objectToDecorate[m] = {
-                size: toNumber(originalNode[c.size]) || 0,
+                size: Math.max(0, toNumber(originalNode[c.target]) || 0),
                 pct: originalNode[c.pct],
                 target: toNumber(originalNode[c.target]),
                 actual: toNumber(originalNode[c.actual])
