@@ -13,27 +13,44 @@ const csvOf = p => csvOfGid(p.gid);
 let PERIODS = [];
 let SHEET = null;          // the period on show: { period, gid, start, end }
 
-// Below this share of its parent's approved budget (costPercentage), a row with
-// no revenue yet counts as an "idea" (pre-budget).
-const IDEA_BELOW_PCT = 1.1;
+// ---- Descriptions (one-liners) ---------------------------------------------
+// Kept once, in the "Why What How" tab of the EXP.CODEX Brand Matrix, not in each
+// period tab. Rows are matched by id (same codes as CONTROL), else by name when the
+// name is unique there, else the period tab's own oneliner column is used, if any.
+const PROFILES_CSV = "https://docs.google.com/spreadsheets/d/e/2PACX-1vRzsIelqtlju7awOilIha5gs0E-EuMlaZVM3FYnuxxMy4YvXCg_VAvPn4un-HAhhHetPNbMSQbxG8Uc/pub?gid=1058375346&single=true&output=csv";
+const profiles = { byId: new Map(), byName: new Map() };
+d3.csv(PROFILES_CSV, function(error, rows) {
+    if (error || !rows) { return; }     // descriptions are optional: the wheel works without them
+    const nameCount = new Map();
+    rows.forEach(r => { const n = (r.name || '').trim(); nameCount.set(n, (nameCount.get(n) || 0) + 1); });
+    rows.forEach(r => {
+        const id = (r.id || '').trim(), n = (r.name || '').trim();
+        if (id) { profiles.byId.set(id, r); }
+        if (n && nameCount.get(n) === 1) { profiles.byName.set(n, r); }
+    });
+});
+const profileOf = d => profiles.byId.get(d.data.workcode) || profiles.byName.get((d.data.name || '').trim()) || null;
+const onelinerOf = d => {
+    const p = profileOf(d);
+    return ((p && p.oneliner) || d.data['one-liner'] || '').trim();
+};
+
 
 // ---- Modes and the sheet columns each one reads ------------------------
 // If a column is renamed in the sheet, change it here only.
 const MODES = {
     cost: {
         label: 'Expenses',
-        size: 'c-size',                 // segment size
         pct: 'costPercentage',        // share of parent
-        target: 'costBudget (K HKD)', // plan
+        target: 'costBudget (K HKD)', // plan, and the segment's size
         targetLabel: 'approved',
         actual: 'costActual (K HKD)',   // spent so far
         overColor: '#E4572E'            // over budget = warning
     },
     revenue: {
         label: 'Income',
-        size: 'r-size',
         pct: 'revPercentage',
-        target: 'revenueBudget (K HKD)',
+        target: 'revenueBudget (K HKD)',   // plan, and the segment's size
         targetLabel: 'target',
         actual: 'revenueActual (K HKD)',
         overColor: '#E0B000'            // above target = celebrate
@@ -52,9 +69,10 @@ const toNumber = v => {
 };
 const fmt = n => (n == null ? '-' : d3.format(',')(Math.round(n)));
 const ownSize = d => (d[mode] && d[mode].size) || 0;
-// d3 adds a parent's own value to its children's total, so a parent row that
-// also has a size would leave a gap after its children. Count a row's own size
-// only when nothing underneath it has a size (i.e. leaves, or "unbroken-down" rows).
+// A segment's size is its budget (approved cost, or revenue target). Parents carry
+// budgets too, and d3 adds a parent's own value to its children's total, which would
+// count it twice. So a row's own budget counts only when nothing underneath it has
+// one (leaves, or rows not yet broken down); otherwise it is the sum of its children.
 const subtreeSize = (d, memo) => {
     if (memo.has(d)) { return memo.get(d); }
     const kids = (d.children || []).reduce((a, c) => a + subtreeSize(c, memo), 0);
@@ -92,8 +110,7 @@ const coverOf = f => (f.cost > 0 ? f.rev / f.cost : null);
 // Colour status is automatic; the sheet's status column is no longer used.
 //   actual revenue > 0 and > actual cost          -> cashflow+  (blue, profit making)
 //   actual revenue > 0, or type is Team           -> operating  (black)
-//   no revenue, budget < 1.1% of parent's         -> idea       (lavender, pre-budget)
-//   no revenue otherwise                          -> developing (red)
+//   no revenue yet                                -> cost centre (red)
 // So a Team is at least operating, and cashflow+ once it earns more than it spends.
 // Revenue and cost are the row's own actual, or the sum of its children's.
 const statusOf = d => {
@@ -101,9 +118,7 @@ const statusOf = d => {
     const cost = (d.agg && d.agg.cost) || 0;
     if (rev > 0 && rev > cost) { return 'cashflow+'; }
     if (rev > 0 || (d.data.type || '').toLowerCase() === 'team') { return 'operating'; }
-    const budgetPct = toNumber(d.data.cost.pct);
-    if (d.parent && budgetPct != null && budgetPct < IDEA_BELOW_PCT) { return 'idea'; }
-    return 'developing';
+    return 'cost centre';
 };
 const colorOf = d => colors[statusOf(d)] || '#ccc';
 
@@ -137,8 +152,7 @@ const y = d3.scaleSqrt()
     .range([maxRadius * .1, maxRadius]);
 
 const colors = {
-    "idea": "#9E9EFE",
-    "developing": "#F2ACA4",
+    "cost centre": "#F2ACA4",
     "operating": "#323232",
     "cashflow+": "#002FA7",
 };
@@ -375,7 +389,7 @@ function draw(data) {
         Object.keys(MODES).forEach(m => {
             const c = MODES[m];
             objectToDecorate[m] = {
-                size: toNumber(originalNode[c.size]) || 0,
+                size: Math.max(0, toNumber(originalNode[c.target]) || 0),
                 pct: originalNode[c.pct],
                 target: toNumber(originalNode[c.target]),
                 actual: toNumber(originalNode[c.actual])
@@ -577,7 +591,7 @@ function showInfo(d, sliceEl) {
     const html =
           (d.parent ? '<div class="id">' + esc(d.data.workcode) + '</div>' : '')
         + '<dl class="facts">' + rows + '</dl>'
-        + (d.data['one-liner'] ? '<p class="oneliner">' + esc(d.data['one-liner']) + '</p>' : '');
+        + (onelinerOf(d) ? '<p class="oneliner">' + esc(onelinerOf(d)) + '</p>' : '');
 
     d3.select('#title').text(d.data.name);
     d3.select('#detail').html(html);
