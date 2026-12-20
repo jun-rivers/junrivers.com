@@ -129,8 +129,8 @@ function studio(show=!document.body.classList.contains('studio')){
 window.addEventListener('keydown',e=>{
   if(e.repeat||typing(e.target)) return;
   if(e.code==='Space'){e.preventDefault();wake();}
-  // Match the typed character, not the physical key, so it works on any layout.
-  else if(e.key==='`'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();studio();}
+  // The typed character, or the physical key left of 1 (on layouts where ` is a dead key, e.key is 'Dead').
+  else if((e.key==='`'||e.code==='Backquote')&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();studio();}
 });
 
 function buildStudio(){
