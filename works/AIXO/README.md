@@ -1,0 +1,1 @@
+AIXO v0.2. Open either HTML locally. Space toggles wake/sleep; drag canvas to look while awake; cursor hides during drag. Studio includes wake button and previous controls. API: AIXO.wake(boolean), AIXO.look(yaw,pitch) in radians. Virtual sphere projection and smooth union are procedural approximations of reference. No media dependencies. Browser GPU testing pending.
